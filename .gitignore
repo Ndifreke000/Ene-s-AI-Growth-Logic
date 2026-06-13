@@ -5,6 +5,3 @@ __pycache__/
 .env
 .ipynb_checkpoints/
 .streamlit/
-*.pkl
-*.png
-*.html
