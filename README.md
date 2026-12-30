@@ -1,4 +1,4 @@
-# Sales drivers with decision trees
+# Shelf Sense: what makes one store sell more
 
 What makes one store sell more than another? This project trains a decision tree on 400 stores, measures it on stores it has not seen, and shows which factors matter. A second example uses fraud data to show how a score can look perfect and mean nothing.
 
@@ -56,8 +56,8 @@ The source of this file was not recorded. It looks like a practice data set, so 
 You need Python 3.12.
 
 ```bash
-git clone https://github.com/Ndifreke000/Ene-s-AI-Growth-Logic.git
-cd Ene-s-AI-Growth-Logic
+git clone https://github.com/Ndifreke000/shelf-sense.git
+cd shelf-sense
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
