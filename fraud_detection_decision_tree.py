@@ -1,7 +1,11 @@
 """
 Fraud Detection using Decision Tree
 Author: Kiro AI Assistant
-Description: Build a decision tree model to classify individuals as "Risky" or "Good" based on taxable income
+Description: Build a decision tree model to classify individuals as "Risky" or "Good"
+
+"Risky" means a taxable income of 30,000 or less. Because the label is made from
+income, income must not be a model input: a tree that sees it only repeats the
+rule. This script asks whether the other columns can predict the label.
 """
 
 import pandas as pd
@@ -16,15 +20,31 @@ from plotly.subplots import make_subplots
 from sklearn.tree import DecisionTreeClassifier, plot_tree, export_text
 from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV
 from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
-from sklearn.preprocessing import LabelEncoder
 import pickle
-import warnings
-warnings.filterwarnings('ignore')
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
 
 class FraudDetectionModel:
+    # Tree settings tried during tuning
+    param_grid = {
+        'criterion': ['entropy', 'gini'],
+        'max_depth': [3, 5, 7, 10, None],
+        'min_samples_split': [2, 5, 10],
+        'min_samples_leaf': [1, 2, 4]
+    }
+    # Only one row in five is Risky, so plain accuracy would reward
+    # a model that always answers Good
+    scoring = 'balanced_accuracy'
+    category_codes = {
+        'Undergrad': {'NO': 0, 'YES': 1},
+        'Marital.Status': {'Divorced': 0, 'Married': 1, 'Single': 2},
+        'Urban': {'NO': 0, 'YES': 1}
+    }
+    colors = {'Good': 'lightblue', 'Risky': 'lightcoral'}
+
     def __init__(self):
         self.model = None
-        self.label_encoders = {}
         self.feature_names = []
         
     def load_and_preprocess_data(self, file_path='Fraud_check.csv'):
@@ -32,7 +52,7 @@ class FraudDetectionModel:
         print("Loading and preprocessing data...")
         
         # Load data
-        self.df = pd.read_csv(file_path)
+        self.df = pd.read_csv(HERE / file_path)
         
         # Create target variable based on problem statement
         self.df['Risk_Flag'] = self.df['Taxable.Income'].apply(
@@ -45,14 +65,14 @@ class FraudDetectionModel:
         return self.df
     
     def exploratory_data_analysis(self):
-        """Perform comprehensive EDA"""
+        """Perform EDA"""
         print("\n" + "="*50)
         print("EXPLORATORY DATA ANALYSIS")
         print("="*50)
         
         # Basic statistics
         print("\nDataset Info:")
-        print(self.df.info())
+        self.df.info()
         
         print("\nDescriptive Statistics:")
         print(self.df.describe())
@@ -69,7 +89,7 @@ class FraudDetectionModel:
         self.create_eda_visualizations()
         
     def create_eda_visualizations(self):
-        """Create comprehensive visualizations"""
+        """Create visualizations"""
         
         # Set up the plotting style
         plt.style.use('default')
@@ -81,8 +101,8 @@ class FraudDetectionModel:
         
         # 1. Risk Flag Distribution
         risk_counts = self.df['Risk_Flag'].value_counts()
-        axes[0,0].pie(risk_counts.values, labels=risk_counts.index, autopct='%1.1f%%', 
-                     colors=['lightcoral', 'lightblue'])
+        axes[0,0].pie(risk_counts.values, labels=risk_counts.index, autopct='%1.1f%%',
+                     colors=[self.colors[c] for c in risk_counts.index])
         axes[0,0].set_title('Risk Flag Distribution')
         
         # 2. Taxable Income Distribution by Risk
@@ -114,8 +134,8 @@ class FraudDetectionModel:
         axes[1,2].legend(title='Risk Flag')
         
         plt.tight_layout()
-        plt.savefig('fraud_detection_eda.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.savefig(HERE / 'fraud_detection_eda.png', dpi=120, bbox_inches='tight')
+        plt.close(fig)
         
         # Interactive Plotly visualization
         self.create_interactive_plots()
@@ -127,7 +147,7 @@ class FraudDetectionModel:
         fig = make_subplots(
             rows=2, cols=2,
             subplot_titles=['Taxable Income Distribution', 'Work Experience vs City Population', 
-                           'Risk by Demographics', 'Feature Correlation'],
+                           'Risky Share by Group (%)', 'Feature Correlation'],
             specs=[[{"secondary_y": False}, {"secondary_y": False}],
                    [{"secondary_y": False}, {"secondary_y": False}]]
         )
@@ -148,8 +168,7 @@ class FraudDetectionModel:
                 mode='markers',
                 marker=dict(
                     color=self.df['Risk_Flag'].map({'Good': 1, 'Risky': 0}),
-                    colorscale='RdYlBu',
-                    showscale=True
+                    colorscale='RdYlBu'
                 ),
                 text=self.df['Risk_Flag'],
                 name='Risk Distribution'
@@ -157,27 +176,39 @@ class FraudDetectionModel:
             row=1, col=2
         )
         
-        fig.update_layout(height=800, showlegend=True, title_text="Fraud Detection - Interactive Analysis")
-        fig.write_html('fraud_detection_interactive.html')
+        # Share of risky people by marital status and by urban or rural home
+        for col in ['Marital.Status', 'Urban']:
+            share = self.df.groupby(col)['Risk_Flag'].apply(lambda s: (s == 'Risky').mean() * 100)
+            fig.add_trace(
+                go.Bar(x=[f'{col}: {v}' for v in share.index], y=share.values, name=f'Risky % by {col}'),
+                row=2, col=1
+            )
+        
+        # Correlation of the numeric columns
+        corr = self.df[['Taxable.Income', 'City.Population', 'Work.Experience']].corr()
+        fig.add_trace(
+            go.Heatmap(z=corr.values, x=corr.columns, y=corr.index, colorscale='RdBu',
+                       zmin=-1, zmax=1, showscale=False, texttemplate='%{z:.2f}'),
+            row=2, col=2
+        )
+        
+        fig.update_layout(height=800, showlegend=False, title_text="Fraud Detection - Interactive Analysis (teaching data)")
+        fig.write_html(HERE / 'fraud_detection_interactive.html', include_plotlyjs='cdn', div_id='chart')
         
     def prepare_features(self):
         """Prepare features for model training"""
         print("\nPreparing features for model training...")
         
-        # Select features
-        feature_columns = ['Undergrad', 'Marital.Status', 'Taxable.Income', 
-                          'City.Population', 'Work.Experience', 'Urban']
+        # Taxable.Income is left out on purpose: the label is made from it
+        feature_columns = ['Undergrad', 'Marital.Status', 'City.Population',
+                           'Work.Experience', 'Urban']
         
         X = self.df[feature_columns].copy()
         y = self.df['Risk_Flag']
         
         # Encode categorical variables
-        categorical_columns = ['Undergrad', 'Marital.Status', 'Urban']
-        
-        for col in categorical_columns:
-            le = LabelEncoder()
-            X[col] = le.fit_transform(X[col])
-            self.label_encoders[col] = le
+        for col, codes in self.category_codes.items():
+            X[col] = X[col].map(codes)
         
         self.feature_names = feature_columns
         
@@ -201,22 +232,15 @@ class FraudDetectionModel:
         print(f"Test set size: {X_test.shape[0]}")
         
         # Hyperparameter tuning with GridSearchCV
-        param_grid = {
-            'criterion': ['entropy', 'gini'],
-            'max_depth': [3, 5, 7, 10, None],
-            'min_samples_split': [2, 5, 10],
-            'min_samples_leaf': [1, 2, 4]
-        }
-        
         dt = DecisionTreeClassifier(random_state=42)
-        grid_search = GridSearchCV(dt, param_grid, cv=5, scoring='accuracy', n_jobs=-1)
+        grid_search = GridSearchCV(dt, self.param_grid, cv=5, scoring=self.scoring, n_jobs=-1)
         grid_search.fit(X_train, y_train)
         
         # Best model
         self.model = grid_search.best_estimator_
         
         print(f"Best parameters: {grid_search.best_params_}")
-        print(f"Best cross-validation score: {grid_search.best_score_:.4f}")
+        print(f"Best cross-validation balanced accuracy: {grid_search.best_score_:.4f}")
         
         # Store train/test data for evaluation
         self.X_train, self.X_test = X_train, X_test
@@ -291,12 +315,12 @@ class FraudDetectionModel:
         # 4. Prediction Distribution
         pred_counts = pd.Series(y_pred).value_counts()
         axes[1,1].pie(pred_counts.values, labels=pred_counts.index, autopct='%1.1f%%',
-                     colors=['lightblue', 'lightcoral'])
+                     colors=[self.colors[c] for c in pred_counts.index])
         axes[1,1].set_title('Prediction Distribution')
         
         plt.tight_layout()
-        plt.savefig('fraud_model_results.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.savefig(HERE / 'fraud_model_results.png', dpi=120, bbox_inches='tight')
+        plt.close(fig)
     
     def extract_decision_rules(self):
         """Extract human-readable decision rules"""
@@ -321,11 +345,11 @@ class FraudDetectionModel:
         """Save the trained model"""
         model_data = {
             'model': self.model,
-            'label_encoders': self.label_encoders,
+            'category_codes': self.category_codes,
             'feature_names': self.feature_names
         }
         
-        with open(filename, 'wb') as f:
+        with open(HERE / filename, 'wb') as f:
             pickle.dump(model_data, f)
         
         print(f"\nModel saved as {filename}")
@@ -333,9 +357,9 @@ class FraudDetectionModel:
     def predict_new_data(self, new_data):
         """Make predictions on new data"""
         # Encode categorical variables
-        for col, encoder in self.label_encoders.items():
-            if col in new_data.columns:
-                new_data[col] = encoder.transform(new_data[col])
+        new_data = new_data.copy()
+        for col, codes in self.category_codes.items():
+            new_data[col] = new_data[col].map(codes)
         
         prediction = self.model.predict(new_data[self.feature_names])
         probability = self.model.predict_proba(new_data[self.feature_names])

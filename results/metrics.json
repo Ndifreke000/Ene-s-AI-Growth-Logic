@@ -1,0 +1,217 @@
+{
+  "sales": {
+    "rows": 400,
+    "test_rows": 120,
+    "best_params": {
+      "criterion": "entropy",
+      "max_depth": 7,
+      "min_samples_leaf": 4,
+      "min_samples_split": 2
+    },
+    "training_accuracy": 0.796,
+    "held_out_accuracy": {
+      "baseline_most_common_class": 0.333,
+      "decision_tree": 0.617,
+      "logistic_regression": 0.808
+    },
+    "cross_validated_accuracy": {
+      "baseline_most_common_class": {
+        "mean": 0.338,
+        "std": 0.0
+      },
+      "decision_tree": {
+        "mean": 0.566,
+        "std": 0.043
+      },
+      "logistic_regression": {
+        "mean": 0.741,
+        "std": 0.046
+      }
+    },
+    "shuffle_test_tree_accuracy": {
+      "ShelveLoc": {
+        "loss": 0.13,
+        "folds_first": 11
+      },
+      "Price": {
+        "loss": 0.095,
+        "folds_first": 4
+      },
+      "CompPrice": {
+        "loss": 0.035,
+        "folds_first": 0
+      },
+      "Advertising": {
+        "loss": 0.034,
+        "folds_first": 0
+      },
+      "Age": {
+        "loss": 0.017,
+        "folds_first": 0
+      },
+      "Income": {
+        "loss": 0.003,
+        "folds_first": 0
+      },
+      "Education": {
+        "loss": 0.002,
+        "folds_first": 0
+      },
+      "US": {
+        "loss": -0.001,
+        "folds_first": 0
+      },
+      "Urban": {
+        "loss": -0.002,
+        "folds_first": 0
+      },
+      "Population": {
+        "loss": -0.002,
+        "folds_first": 0
+      }
+    },
+    "shuffle_test_linear_r2": {
+      "Price": {
+        "loss": 1.303,
+        "folds_first": 15
+      },
+      "ShelveLoc": {
+        "loss": 0.686,
+        "folds_first": 0
+      },
+      "CompPrice": {
+        "loss": 0.523,
+        "folds_first": 0
+      },
+      "Advertising": {
+        "loss": 0.173,
+        "folds_first": 0
+      },
+      "Age": {
+        "loss": 0.143,
+        "folds_first": 0
+      },
+      "Income": {
+        "loss": 0.049,
+        "folds_first": 0
+      },
+      "US": {
+        "loss": 0.001,
+        "folds_first": 0
+      },
+      "Education": {
+        "loss": 0.0,
+        "folds_first": 0
+      },
+      "Population": {
+        "loss": 0.0,
+        "folds_first": 0
+      },
+      "Urban": {
+        "loss": 0.0,
+        "folds_first": 0
+      }
+    },
+    "tree_built_in_importance": {
+      "Price": 0.321,
+      "ShelveLoc": 0.228,
+      "CompPrice": 0.122,
+      "Age": 0.114,
+      "Income": 0.111,
+      "Population": 0.053,
+      "Advertising": 0.05,
+      "Education": 0.0,
+      "Urban": 0.0,
+      "US": 0.0
+    },
+    "sales_amount_cross_validated": {
+      "baseline_mean": {
+        "r2": -0.016,
+        "mean_absolute_error": 2.268
+      },
+      "decision_tree": {
+        "r2": 0.421,
+        "mean_absolute_error": 1.69
+      },
+      "linear_regression": {
+        "r2": 0.859,
+        "mean_absolute_error": 0.833
+      }
+    },
+    "linear_coefficients_thousand_units": {
+      "ShelveLoc_Medium": 1.957,
+      "ShelveLoc_Good": 4.85,
+      "Urban_Yes": 0.123,
+      "US_Yes": -0.184,
+      "CompPrice": 0.093,
+      "Income": 0.016,
+      "Advertising": 0.123,
+      "Population": 0.0,
+      "Price": -0.095,
+      "Age": -0.046,
+      "Education": -0.021
+    },
+    "mean_sales_by_shelf": {
+      "Bad": {
+        "mean": 5.52,
+        "count": 96
+      },
+      "Good": {
+        "mean": 10.21,
+        "count": 85
+      },
+      "Medium": {
+        "mean": 7.31,
+        "count": 219
+      }
+    },
+    "correlation_with_sales": {
+      "Price": -0.445,
+      "Advertising": 0.27,
+      "Age": -0.232,
+      "Income": 0.152,
+      "CompPrice": 0.064,
+      "Population": 0.05,
+      "Education": -0.052
+    }
+  },
+  "fraud": {
+    "rows": 600,
+    "test_rows": 180,
+    "risky_rows": 124,
+    "held_out_accuracy": {
+      "baseline_always_good": 0.794,
+      "decision_tree": 0.744
+    },
+    "cross_validated": {
+      "baseline_always_good": {
+        "accuracy": {
+          "mean": 0.793,
+          "std": 0.003
+        },
+        "balanced_accuracy": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "roc_auc": {
+          "mean": 0.5,
+          "std": 0.0
+        }
+      },
+      "decision_tree": {
+        "accuracy": {
+          "mean": 0.731,
+          "std": 0.053
+        },
+        "balanced_accuracy": {
+          "mean": 0.475,
+          "std": 0.029
+        },
+        "roc_auc": {
+          "mean": 0.451,
+          "std": 0.052
+        }
+      }
+    }
+  }
+}

@@ -4,26 +4,26 @@ Author: Kiro AI Assistant
 Description: Web app for fraud detection and sales analysis prediction
 """
 
+import json
+import pickle
+from pathlib import Path
+
 import streamlit as st
 import pandas as pd
 import numpy as np
-import pickle
 import plotly.express as px
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-import matplotlib.pyplot as plt
-import seaborn as sns
-from sklearn.tree import plot_tree
+
+HERE = Path(__file__).resolve().parent
 
 # Set page config
 st.set_page_config(
     page_title="Decision Tree Analytics Dashboard",
-    page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for a premium look
+# Custom CSS
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
@@ -115,42 +115,54 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data
+@st.cache_resource
 def load_fraud_model():
     """Load the fraud detection model"""
     try:
-        with open('fraud_detection_model.pkl', 'rb') as f:
+        with open(HERE / 'fraud_detection_model.pkl', 'rb') as f:
             model_data = pickle.load(f)
         return model_data
-    except:
-        st.error("Fraud detection model not found. Please train the model first.")
+    except FileNotFoundError:
+        st.error("Fraud detection model not found. Run: python run_analysis.py")
         return None
 
-@st.cache_data
+@st.cache_resource
 def load_sales_model():
     """Load the sales analysis model"""
     try:
-        with open('sales_analysis_model.pkl', 'rb') as f:
+        with open(HERE / 'sales_analysis_model.pkl', 'rb') as f:
             model_data = pickle.load(f)
         return model_data
-    except:
-        st.error("Sales analysis model not found. Please train the model first.")
+    except FileNotFoundError:
+        st.error("Sales analysis model not found. Run: python run_analysis.py")
         return None
 
 @st.cache_data
 def load_data():
     """Load the datasets"""
     try:
-        fraud_data = pd.read_csv('Fraud_check.csv')
-        sales_data = pd.read_csv('Company_Data.csv')
+        fraud_data = pd.read_csv(HERE / 'Fraud_check.csv')
+        sales_data = pd.read_csv(HERE / 'Company_Data.csv')
         return fraud_data, sales_data
-    except:
+    except FileNotFoundError:
         st.error("Data files not found. Please ensure CSV files are in the same directory.")
         return None, None
 
+@st.cache_data
+def load_metrics():
+    """Load the scores written by evaluate.py"""
+    return json.loads((HERE / 'results' / 'metrics.json').read_text())
+
+def percent(value):
+    return f"{value * 100:.1f}%"
+
 def fraud_prediction_page():
     """Fraud Detection Prediction Page"""
-    st.markdown('<h2 class="sub-header">🔍 Fraud Detection Prediction</h2>', unsafe_allow_html=True)
+    st.markdown('<h2 class="sub-header">Fraud Detection Prediction</h2>', unsafe_allow_html=True)
+    
+    st.warning("Example only. Risky means a taxable income of 30,000 or less, and these "
+               "other answers do not predict it: on unseen rows the tree does no better "
+               "than guessing. Do not use it to judge anyone.")
     
     # Load model
     fraud_model_data = load_fraud_model()
@@ -158,7 +170,7 @@ def fraud_prediction_page():
         st.stop()
     
     model = fraud_model_data['model']
-    label_encoders = fraud_model_data['label_encoders']
+    category_codes = fraud_model_data['category_codes']
     feature_names = fraud_model_data['feature_names']
     
     # Create input form
@@ -173,9 +185,7 @@ def fraud_prediction_page():
                            help="Does the person live in an urban area?")
     
     with col2:
-        st.subheader("Financial Information")
-        taxable_income = st.number_input("Taxable Income ($)", min_value=0, max_value=200000, 
-                                       value=50000, step=1000)
+        st.subheader("Work and City")
         city_population = st.number_input("City Population", min_value=0, max_value=500000, 
                                         value=100000, step=1000)
         work_experience = st.number_input("Work Experience (years)", min_value=0, max_value=50, 
@@ -187,16 +197,14 @@ def fraud_prediction_page():
         input_data = pd.DataFrame({
             'Undergrad': [undergrad],
             'Marital.Status': [marital_status],
-            'Taxable.Income': [taxable_income],
             'City.Population': [city_population],
             'Work.Experience': [work_experience],
             'Urban': [urban]
         })
         
         # Encode categorical variables
-        for col, encoder in label_encoders.items():
-            if col in input_data.columns:
-                input_data[col] = encoder.transform(input_data[col])
+        for col, codes in category_codes.items():
+            input_data[col] = input_data[col].map(codes)
         
         # Make prediction
         prediction = model.predict(input_data[feature_names])[0]
@@ -206,12 +214,11 @@ def fraud_prediction_page():
         st.markdown("---")
         st.subheader("Prediction Results")
         
-        col1, col2, col3 = st.columns(3)
+        col1, col2 = st.columns(2)
         
         with col1:
-            risk_color = "🔴" if prediction == "Risky" else "🟢"
             st.markdown(f'<div class="metric-card">'
-                       f'<h3>{risk_color} Risk Level</h3>'
+                       f'<h3>Risk Level</h3>'
                        f'<h2>{prediction}</h2></div>', unsafe_allow_html=True)
         
         with col2:
@@ -221,14 +228,8 @@ def fraud_prediction_page():
                 confidence = probability[0] * 100  # Good probability
             
             st.markdown(f'<div class="metric-card">'
-                       f'<h3>📊 Confidence</h3>'
+                       f'<h3>Share of similar training rows</h3>'
                        f'<h2>{confidence:.1f}%</h2></div>', unsafe_allow_html=True)
-        
-        with col3:
-            threshold_status = "Below" if taxable_income <= 30000 else "Above"
-            st.markdown(f'<div class="metric-card">'
-                       f'<h3>💰 Income Status</h3>'
-                       f'<h2>{threshold_status} Threshold</h2></div>', unsafe_allow_html=True)
         
         # Probability chart
         fig = go.Figure(data=[
@@ -236,11 +237,11 @@ def fraud_prediction_page():
                   marker_color=['green', 'red'])
         ])
         fig.update_layout(title="Risk Probability", yaxis_title="Probability")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
 def sales_prediction_page():
     """Sales Analysis Prediction Page"""
-    st.markdown('<h2 class="sub-header">📈 Sales Category Prediction</h2>', unsafe_allow_html=True)
+    st.markdown('<h2 class="sub-header">Sales Category Prediction</h2>', unsafe_allow_html=True)
     
     # Load model
     sales_model_data = load_sales_model()
@@ -248,7 +249,7 @@ def sales_prediction_page():
         st.stop()
     
     model = sales_model_data['model']
-    label_encoders = sales_model_data['label_encoders']
+    category_codes = sales_model_data['category_codes']
     feature_names = sales_model_data['feature_names']
     
     # Create input form
@@ -256,11 +257,11 @@ def sales_prediction_page():
     
     with col1:
         st.subheader("Product & Market Information")
-        comp_price = st.number_input("Competitor Price ($)", min_value=0, max_value=300, 
+        comp_price = st.number_input("Competitor Price ($)", min_value=1, max_value=300, 
                                    value=120, step=5)
         price = st.number_input("Our Price ($)", min_value=0, max_value=300, 
                               value=110, step=5)
-        shelve_loc = st.selectbox("Shelf Location", ["Bad", "Good", "Medium"])
+        shelve_loc = st.selectbox("Shelf Location", ["Bad", "Medium", "Good"])
         urban = st.selectbox("Urban Market", ["No", "Yes"])
         us = st.selectbox("US Market", ["No", "Yes"])
     
@@ -294,9 +295,8 @@ def sales_prediction_page():
         })
         
         # Encode categorical variables
-        for col, encoder in label_encoders.items():
-            if col in input_data.columns:
-                input_data[col] = encoder.transform(input_data[col])
+        for col, codes in category_codes.items():
+            input_data[col] = input_data[col].map(codes)
         
         # Make prediction
         prediction = model.predict(input_data[feature_names])[0]
@@ -309,57 +309,44 @@ def sales_prediction_page():
         col1, col2, col3 = st.columns(3)
         
         with col1:
-            category_colors = {"High": "🟢", "Medium": "🟡", "Low": "🔴"}
-            category_color = category_colors.get(prediction, "🔵")
             st.markdown(f'<div class="metric-card">'
-                       f'<h3>{category_color} Sales Category</h3>'
+                       f'<h3>Sales Category</h3>'
                        f'<h2>{prediction}</h2></div>', unsafe_allow_html=True)
         
         with col2:
             max_prob_idx = np.argmax(probability)
             confidence = probability[max_prob_idx] * 100
             st.markdown(f'<div class="metric-card">'
-                       f'<h3>📊 Confidence</h3>'
+                       f'<h3>Share of similar training rows</h3>'
                        f'<h2>{confidence:.1f}%</h2></div>', unsafe_allow_html=True)
         
         with col3:
             price_ratio = (price / comp_price - 1) * 100
             comp_status = "Higher" if price_ratio > 0 else "Lower"
             st.markdown(f'<div class="metric-card">'
-                       f'<h3>💲 Price vs Competition</h3>'
+                       f'<h3>Price vs Competition</h3>'
                        f'<h2>{abs(price_ratio):.1f}% {comp_status}</h2></div>', unsafe_allow_html=True)
         
         # Probability chart
-        categories = ['High', 'Low', 'Medium']  # Based on sklearn label encoding
+        categories = list(model.classes_)
         fig = go.Figure(data=[
             go.Bar(x=categories, y=probability, 
                   marker_color=['green', 'red', 'orange'])
         ])
         fig.update_layout(title="Sales Category Probability", yaxis_title="Probability")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
         
-        # Business recommendations
-        st.subheader("💡 Business Recommendations")
-        
-        if prediction == "Low":
-            st.warning("⚠️ Low sales predicted. Consider:")
-            st.write("• Improving shelf location if currently 'Bad'")
-            st.write("• Increasing advertising budget")
-            st.write("• Reviewing pricing strategy")
-        elif prediction == "Medium":
-            st.info("📊 Medium sales predicted. Optimization opportunities:")
-            st.write("• Fine-tune pricing strategy")
-            st.write("• Consider targeted advertising")
-            st.write("• Analyze competitor positioning")
-        else:
-            st.success("🎉 High sales predicted! Maintain:")
-            st.write("• Current pricing strategy")
-            st.write("• Shelf location quality")
-            st.write("• Marketing investment levels")
+        sales_scores = load_metrics()['sales']['cross_validated_accuracy']
+        st.caption(
+            f"In cross-validation the tree picks the right group for "
+            f"{percent(sales_scores['decision_tree']['mean'])} of unseen stores. Always naming "
+            f"the most common group scores {percent(sales_scores['baseline_most_common_class']['mean'])}. "
+            "The stores are simulated, so this is not advice for a real shop."
+        )
 
 def analytics_dashboard():
     """Analytics Dashboard Page"""
-    st.markdown('<h2 class="sub-header">📊 Analytics Dashboard</h2>', unsafe_allow_html=True)
+    st.markdown('<h2 class="sub-header">Analytics Dashboard</h2>', unsafe_allow_html=True)
     
     # Load data
     fraud_data, sales_data = load_data()
@@ -367,7 +354,7 @@ def analytics_dashboard():
         st.stop()
     
     # Create tabs for different analytics
-    tab1, tab2, tab3 = st.tabs(["📈 Sales Insights", "🔍 Fraud Insights", "🔄 Comparative Analysis"])
+    tab1, tab2, tab3 = st.tabs(["Sales Insights", "Fraud Insights", "Comparative Analysis"])
     
     with tab1:
         st.subheader("Sales Analysis Dashboard")
@@ -378,20 +365,20 @@ def analytics_dashboard():
         with col1:
             fig = px.histogram(sales_data, x='Sales', nbins=30, 
                              title="Sales Distribution")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
         
         with col2:
             shelf_sales = sales_data.groupby('ShelveLoc')['Sales'].mean().reset_index()
             fig = px.bar(shelf_sales, x='ShelveLoc', y='Sales', 
                         title="Average Sales by Shelf Location")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
         
         # Correlation analysis
         numeric_cols = sales_data.select_dtypes(include=[np.number]).columns
         corr_matrix = sales_data[numeric_cols].corr()
         
         fig = px.imshow(corr_matrix, title="Feature Correlation Matrix")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     
     with tab2:
         st.subheader("Fraud Detection Dashboard")
@@ -407,12 +394,12 @@ def analytics_dashboard():
             risk_counts = fraud_data['Risk_Flag'].value_counts()
             fig = px.pie(values=risk_counts.values, names=risk_counts.index, 
                         title="Risk Distribution")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
         
         with col2:
             fig = px.box(fraud_data, x='Risk_Flag', y='Taxable.Income', 
                         title="Income Distribution by Risk Level")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
         
         # Risk by demographics
         col1, col2 = st.columns(2)
@@ -425,123 +412,115 @@ def analytics_dashboard():
                         y=['Good', 'Risky'], 
                         title="Risk by Marital Status (%)",
                         barmode='stack')
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
         
         with col2:
             fig = px.scatter(fraud_data, x='Work.Experience', y='Taxable.Income', 
                            color='Risk_Flag', title="Risk by Experience vs Income")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
     
     with tab3:
         st.subheader("Model Performance Comparison")
         
-        # Model metrics (placeholder - would be populated after training)
+        metrics = load_metrics()
+        sales_cv = metrics['sales']['cross_validated_accuracy']
+        fraud_cv = metrics['fraud']['cross_validated']
         metrics_data = pd.DataFrame({
-            'Model': ['Fraud Detection', 'Sales Analysis'],
-            'Accuracy': [0.92, 0.85],  # Example values
-            'Features': [6, 10],
-            'Classes': [2, 3]
+            'Data': ['Sales', 'Sales', 'Sales', 'Fraud', 'Fraud'],
+            'Model': ['Most common group', 'Decision tree', 'Logistic regression',
+                      'Always Good', 'Decision tree'],
+            'Accuracy': [sales_cv['baseline_most_common_class']['mean'],
+                         sales_cv['decision_tree']['mean'],
+                         sales_cv['logistic_regression']['mean'],
+                         fraud_cv['baseline_always_good']['accuracy']['mean'],
+                         fraud_cv['decision_tree']['accuracy']['mean']],
         })
+        st.write("Mean accuracy on unseen rows, five folds repeated three times.")
+        importance = pd.DataFrame([
+            {'Feature': name, 'Accuracy lost': value['loss']}
+            for name, value in metrics['sales']['shuffle_test_tree_accuracy'].items()
+        ])
         
         col1, col2 = st.columns(2)
         
         with col1:
-            fig = px.bar(metrics_data, x='Model', y='Accuracy', 
-                        title="Model Accuracy Comparison")
-            st.plotly_chart(fig, use_container_width=True)
+            fig = px.bar(metrics_data, x='Model', y='Accuracy', facet_col='Data',
+                        title="Accuracy Against Simple Baselines")
+            fig.update_xaxes(matches=None)
+            st.plotly_chart(fig, width="stretch")
         
         with col2:
-            fig = px.bar(metrics_data, x='Model', y='Features', 
-                        title="Number of Features Used")
-            st.plotly_chart(fig, use_container_width=True)
+            fig = px.bar(importance, x='Feature', y='Accuracy lost',
+                        title="Sales Tree: Accuracy Lost When a Column Is Shuffled")
+            st.plotly_chart(fig, width="stretch")
         
-        st.dataframe(metrics_data, use_container_width=True)
+        st.dataframe(metrics_data, width="stretch")
 
 def main():
     """Main Streamlit application"""
     
     # Main header
-    st.markdown('<h1 class="main-header">🌳 Decision Tree Analytics Platform</h1>', 
+    st.markdown('<h1 class="main-header">Decision Tree Analytics</h1>', 
                 unsafe_allow_html=True)
     
     # Sidebar navigation
     st.sidebar.title("Navigation")
     page = st.sidebar.selectbox(
         "Choose a page:",
-        ["🏠 Home", "🔍 Fraud Detection", "📈 Sales Prediction", "📊 Analytics Dashboard"]
+        ["Home", "Fraud Detection", "Sales Prediction", "Analytics Dashboard"]
     )
     
     # Add model info in sidebar
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### 🎯 Model Information")
+    st.sidebar.markdown("### Model Information")
     st.sidebar.info("""
-    **Fraud Detection:**
-    - Classifies risk based on income threshold (≤$30K = Risky)
-    - Uses 6 features including demographics and financial data
+    **Sales analysis:**
+    - Predicts a sales group (High, Medium, Low)
+    - 400 simulated stores, 10 features
     
-    **Sales Analysis:**
-    - Predicts sales category (High/Medium/Low)
-    - Uses 10 features including market and product data
+    **Fraud example:**
+    - Risky means income of 30,000 or less
+    - 5 features, with income left out because the label is made from it
     """)
     
     # Page routing
-    if page == "🏠 Home":
+    if page == "Home":
         st.markdown("""
-        ## Welcome to the Decision Tree Analytics Platform! 🎉
+        Two worked examples of decision trees on teaching data.
         
-        This platform provides two powerful machine learning models:
+        ### Sales analysis
+        What goes with high sales across 400 stores? The data is Carseats, a simulated
+        data set from the ISLR textbook. Shelf position and price matter most.
         
-        ### 🔍 Fraud Detection Model
-        - **Purpose**: Identify potentially risky customers based on financial profiles
-        - **Method**: Decision tree classification with income threshold analysis
-        - **Features**: Education, marital status, income, location, and work experience
+        ### Fraud example
+        A lesson in checking a score. The label is made from income, so a tree that sees
+        income looks almost perfect. Without income it does no better than guessing.
         
-        ### 📈 Sales Analysis Model  
-        - **Purpose**: Predict sales performance and identify key success factors
-        - **Method**: Multi-class decision tree for sales categorization
-        - **Features**: Pricing, advertising, demographics, and market positioning
-        
-        ### 🚀 Getting Started
-        1. **Train Models**: Run the Python scripts to train both models
-        2. **Make Predictions**: Use the sidebar to navigate to prediction pages
-        3. **Explore Analytics**: View comprehensive dashboards and insights
-        
-        ### 📊 Key Benefits
-        - Real-time risk assessment and sales prediction
-        - Interactive visualizations and business insights  
-        - Explainable AI with clear decision rules
-        - Comprehensive model performance analytics
+        Scores below are the mean on unseen rows (cross-validation).
         """)
         
-        # Quick stats
+        metrics = load_metrics()
+        sales_cv = metrics['sales']['cross_validated_accuracy']
+        fraud_cv = metrics['fraud']['cross_validated']
         col1, col2, col3, col4 = st.columns(4)
         
         with col1:
-            st.metric("Fraud Model Accuracy", "92%", "High Performance")
+            st.metric("Sales tree accuracy", percent(sales_cv['decision_tree']['mean']))
         with col2:
-            st.metric("Sales Model Accuracy", "85%", "Reliable Predictions")
+            st.metric("Sales baseline", percent(sales_cv['baseline_most_common_class']['mean']))
         with col3:
-            st.metric("Total Features", "16", "Comprehensive Analysis")
+            st.metric("Fraud tree accuracy", percent(fraud_cv['decision_tree']['accuracy']['mean']))
         with col4:
-            st.metric("Decision Classes", "5", "Detailed Classification")
+            st.metric("Fraud baseline", percent(fraud_cv['baseline_always_good']['accuracy']['mean']))
     
-    elif page == "🔍 Fraud Detection":
+    elif page == "Fraud Detection":
         fraud_prediction_page()
     
-    elif page == "📈 Sales Prediction":
+    elif page == "Sales Prediction":
         sales_prediction_page()
     
-    elif page == "📊 Analytics Dashboard":
+    elif page == "Analytics Dashboard":
         analytics_dashboard()
     
-    # Footer
-    st.markdown("---")
-    st.markdown("""
-    <div style='text-align: center; color: #666; margin-top: 2rem;'>
-        <p>🌳 Decision Tree Analytics Platform | Powered by Streamlit & Scikit-learn</p>
-        <p>Built with ❤️ for data-driven decision making</p>
-    </div>
-    """, unsafe_allow_html=True)
-
 if __name__ == "__main__":
     main()

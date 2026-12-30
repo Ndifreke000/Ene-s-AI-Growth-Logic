@@ -5,3 +5,7 @@ __pycache__/
 .env
 .ipynb_checkpoints/
 .streamlit/
+
+# Office lock files
+.~lock.*
+.pytest_cache/

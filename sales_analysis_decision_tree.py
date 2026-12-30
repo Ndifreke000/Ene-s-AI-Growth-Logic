@@ -16,15 +16,29 @@ from plotly.subplots import make_subplots
 from sklearn.tree import DecisionTreeClassifier, plot_tree, export_text
 from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV
 from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
-from sklearn.preprocessing import LabelEncoder
 import pickle
-import warnings
-warnings.filterwarnings('ignore')
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
 
 class SalesAnalysisModel:
+    # Tree settings tried during tuning
+    param_grid = {
+        'criterion': ['entropy', 'gini'],
+        'max_depth': [3, 5, 7, 10, None],
+        'min_samples_split': [2, 5, 10, 15],
+        'min_samples_leaf': [1, 2, 4, 6]
+    }
+    colors = {'Low': 'lightcoral', 'Medium': 'gold', 'High': 'lightgreen'}
+    # Shelf position has a natural order, so the codes follow it
+    category_codes = {
+        'ShelveLoc': {'Bad': 0, 'Medium': 1, 'Good': 2},
+        'Urban': {'No': 0, 'Yes': 1},
+        'US': {'No': 0, 'Yes': 1}
+    }
+
     def __init__(self):
         self.model = None
-        self.label_encoders = {}
         self.feature_names = []
         
     def load_and_preprocess_data(self, file_path='Company_Data.csv'):
@@ -32,35 +46,35 @@ class SalesAnalysisModel:
         print("Loading and preprocessing data...")
         
         # Load data
-        self.df = pd.read_csv(file_path)
+        self.df = pd.read_csv(HERE / file_path)
         
         # Convert continuous Sales to categorical based on problem statement
-        # Using quartiles for better distribution
-        sales_25 = self.df['Sales'].quantile(0.33)
-        sales_75 = self.df['Sales'].quantile(0.67)
+        # Three groups of about equal size (cut at the 33rd and 67th percentiles)
+        low_cut = self.df['Sales'].quantile(0.33)
+        high_cut = self.df['Sales'].quantile(0.67)
         
         self.df['Sales_Category'] = pd.cut(
             self.df['Sales'], 
-            bins=[0, sales_25, sales_75, self.df['Sales'].max()],
+            bins=[0, low_cut, high_cut, self.df['Sales'].max()],
             labels=['Low', 'Medium', 'High'],
             include_lowest=True
         )
         
         print(f"Dataset shape: {self.df.shape}")
         print(f"Sales category distribution:\n{self.df['Sales_Category'].value_counts()}")
-        print(f"Sales thresholds - Low: ≤{sales_25:.2f}, Medium: {sales_25:.2f}-{sales_75:.2f}, High: >{sales_75:.2f}")
+        print(f"Sales thresholds - Low: ≤{low_cut:.2f}, Medium: {low_cut:.2f}-{high_cut:.2f}, High: >{high_cut:.2f}")
         
         return self.df
     
     def exploratory_data_analysis(self):
-        """Perform comprehensive EDA"""
+        """Perform EDA"""
         print("\n" + "="*50)
         print("EXPLORATORY DATA ANALYSIS")
         print("="*50)
         
         # Basic statistics
         print("\nDataset Info:")
-        print(self.df.info())
+        self.df.info()
         
         print("\nDescriptive Statistics:")
         print(self.df.describe())
@@ -78,14 +92,14 @@ class SalesAnalysisModel:
         numeric_cols = self.df.select_dtypes(include=[np.number]).columns
         correlation_matrix = self.df[numeric_cols].corr()
         print(f"\nTop correlations with Sales:")
-        sales_corr = correlation_matrix['Sales'].sort_values(ascending=False)[1:-1]
+        sales_corr = correlation_matrix['Sales'].drop('Sales').sort_values(key=abs, ascending=False)
         print(sales_corr)
         
         # Visualizations
         self.create_eda_visualizations()
         
     def create_eda_visualizations(self):
-        """Create comprehensive visualizations"""
+        """Create visualizations"""
         
         # Set up the plotting style
         plt.style.use('default')
@@ -97,8 +111,8 @@ class SalesAnalysisModel:
         
         # 1. Sales Category Distribution
         sales_counts = self.df['Sales_Category'].value_counts()
-        axes[0,0].pie(sales_counts.values, labels=sales_counts.index, autopct='%1.1f%%', 
-                     colors=['lightcoral', 'gold', 'lightgreen'])
+        axes[0,0].pie(sales_counts.values, labels=sales_counts.index, autopct='%1.1f%%',
+                     colors=[self.colors[c] for c in sales_counts.index])
         axes[0,0].set_title('Sales Category Distribution')
         
         # 2. Sales vs Price
@@ -110,7 +124,7 @@ class SalesAnalysisModel:
         axes[0,2].set_title('Sales vs Advertising')
         
         # 4. Sales by Shelf Location
-        sns.boxplot(data=self.df, x='ShelveLoc', y='Sales', ax=axes[1,0])
+        sns.boxplot(data=self.df, x='ShelveLoc', y='Sales', order=['Bad', 'Medium', 'Good'], ax=axes[1,0])
         axes[1,0].set_title('Sales by Shelf Location')
         
         # 5. Sales by Urban/Rural
@@ -124,7 +138,7 @@ class SalesAnalysisModel:
         # 7. Correlation Heatmap
         numeric_cols = self.df.select_dtypes(include=[np.number]).columns
         corr_matrix = self.df[numeric_cols].corr()
-        sns.heatmap(corr_matrix, annot=True, cmap='coolwarm', center=0, ax=axes[2,0])
+        sns.heatmap(corr_matrix, annot=True, fmt='.2f', cmap='coolwarm', center=0, ax=axes[2,0])
         axes[2,0].set_title('Feature Correlation Matrix')
         
         # 8. Sales Distribution by US/Non-US
@@ -136,8 +150,8 @@ class SalesAnalysisModel:
         axes[2,2].set_title('Income vs Sales')
         
         plt.tight_layout()
-        plt.savefig('sales_analysis_eda.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.savefig(HERE / 'sales_analysis_eda.png', dpi=120, bbox_inches='tight')
+        plt.close(fig)
         
         # Interactive Plotly visualization
         self.create_interactive_plots()
@@ -152,13 +166,13 @@ class SalesAnalysisModel:
             hover_data=['ShelveLoc', 'Income'],
             title='3D Sales Analysis: Price vs Advertising vs Sales'
         )
-        fig.write_html('sales_analysis_3d.html')
+        fig.write_html(HERE / 'sales_analysis_3d.html', include_plotlyjs='cdn', div_id='chart')
         
         # Sales drivers dashboard
         fig = make_subplots(
             rows=2, cols=2,
             subplot_titles=['Sales by Shelf Location', 'Price vs Sales', 
-                           'Advertising Impact', 'Market Segment Analysis'],
+                           'Advertising vs Sales (colour: shelf location)', 'Shelf Location, US and Non-US Stores'],
             specs=[[{"type": "bar"}, {"type": "scatter"}],
                    [{"type": "scatter"}, {"type": "box"}]]
         )
@@ -175,7 +189,7 @@ class SalesAnalysisModel:
             go.Scatter(
                 x=self.df['Price'], y=self.df['Sales'],
                 mode='markers',
-                marker=dict(color=self.df['Sales'], colorscale='Viridis', showscale=True),
+                marker=dict(color=self.df['Sales'], colorscale='Viridis'),
                 name='Price vs Sales'
             ),
             row=1, col=2
@@ -188,15 +202,29 @@ class SalesAnalysisModel:
                 mode='markers',
                 marker=dict(
                     color=self.df['ShelveLoc'].map({'Bad': 0, 'Medium': 1, 'Good': 2}),
-                    colorscale='RdYlGn', showscale=True
+                    colorscale='RdYlGn'
                 ),
                 name='Advertising Effect'
             ),
             row=2, col=1
         )
         
-        fig.update_layout(height=800, showlegend=True, title_text="Sales Analysis Dashboard")
-        fig.write_html('sales_analysis_dashboard.html')
+        # Sales by shelf location, split by US and non-US stores
+        for us in ['Yes', 'No']:
+            part = self.df[self.df['US'] == us]
+            fig.add_trace(
+                go.Box(x=part['ShelveLoc'], y=part['Sales'],
+                       name='US store' if us == 'Yes' else 'Non-US store'),
+                row=2, col=2
+            )
+        fig.update_xaxes(categoryorder='array', categoryarray=['Bad', 'Medium', 'Good'], row=2, col=2)
+        fig.update_xaxes(title_text='Price', row=1, col=2)
+        fig.update_xaxes(title_text='Advertising budget', row=2, col=1)
+        fig.update_yaxes(title_text='Sales (thousand units)')
+
+        fig.update_layout(height=800, showlegend=False, boxmode='group',
+                          title_text="Sales drivers in 400 simulated stores (Carseats teaching data)")
+        fig.write_html(HERE / 'sales_analysis_dashboard.html', include_plotlyjs='cdn', div_id='chart')
     
     def prepare_features(self):
         """Prepare features for model training"""
@@ -207,16 +235,12 @@ class SalesAnalysisModel:
                           'Price', 'ShelveLoc', 'Age', 'Education', 'Urban', 'US']
         
         X = self.df[feature_columns].copy()
-        y = self.df['Sales_Category']
+        y = self.df['Sales_Category'].astype(str)
         
         # Encode categorical variables
-        categorical_columns = ['ShelveLoc', 'Urban', 'US']
-        
-        for col in categorical_columns:
-            le = LabelEncoder()
-            X[col] = le.fit_transform(X[col])
-            self.label_encoders[col] = le
-            print(f"Encoded {col}: {dict(zip(le.classes_, le.transform(le.classes_)))}")
+        for col, codes in self.category_codes.items():
+            X[col] = X[col].map(codes)
+            print(f"Encoded {col}: {codes}")
         
         self.feature_names = feature_columns
         
@@ -240,15 +264,8 @@ class SalesAnalysisModel:
         print(f"Test set size: {X_test.shape[0]}")
         
         # Hyperparameter tuning with GridSearchCV
-        param_grid = {
-            'criterion': ['entropy', 'gini'],
-            'max_depth': [3, 5, 7, 10, None],
-            'min_samples_split': [2, 5, 10, 15],
-            'min_samples_leaf': [1, 2, 4, 6]
-        }
-        
         dt = DecisionTreeClassifier(random_state=42)
-        grid_search = GridSearchCV(dt, param_grid, cv=5, scoring='accuracy', n_jobs=-1)
+        grid_search = GridSearchCV(dt, self.param_grid, cv=5, scoring='accuracy', n_jobs=-1)
         grid_search.fit(X_train, y_train)
         
         # Best model
@@ -294,18 +311,18 @@ class SalesAnalysisModel:
         print(f"\nConfusion Matrix:")
         print(cm)
         
-        # Business insights
-        self.generate_business_insights()
+        # Group comparisons
+        self.print_group_comparisons()
         
         # Visualize results
         self.visualize_results(y_test_pred, cm)
         
         return test_accuracy, y_test_pred
     
-    def generate_business_insights(self):
-        """Generate business insights from the analysis"""
+    def print_group_comparisons(self):
+        """Print how sales differ by shelf, price and advertising"""
         print("\n" + "="*50)
-        print("BUSINESS INSIGHTS")
+        print("WHAT GOES WITH HIGH SALES")
         print("="*50)
         
         # Feature importance analysis
@@ -314,7 +331,7 @@ class SalesAnalysisModel:
             'Importance': self.model.feature_importances_
         }).sort_values('Importance', ascending=False)
         
-        print("Top factors influencing sales:")
+        print("Features the tree uses most:")
         for idx, row in feature_importance.head().iterrows():
             print(f"  {row['Feature']}: {row['Importance']:.4f}")
         
@@ -336,26 +353,19 @@ class SalesAnalysisModel:
         }).round(2)
         price_analysis.columns = ['Avg_Sales', 'High_Sales_Pct']
         
-        print(f"\nPrice Strategy Analysis:")
+        print(f"\nSales by price quarter:")
         print(price_analysis)
         
         # Advertising effectiveness
-        # Use unique labels based on number of bins
-        try:
-            ad_quartiles, bins = pd.qcut(self.df['Advertising'], q=4, retbins=True, duplicates='drop')
-            num_bins = len(bins) - 1
-            all_labels = ['Low', 'Medium', 'High', 'Intensive']
-            ad_quartiles = pd.qcut(self.df['Advertising'], q=4, labels=all_labels[:num_bins], duplicates='drop')
-        except Exception as e:
-            print(f"Applying fallback binning: {e}")
-            ad_quartiles = self.df['Advertising'] # Fallback
+        # Many stores spend nothing, so two of the four cut points are the same
+        ad_quartiles = pd.qcut(self.df['Advertising'], q=4, duplicates='drop')
         ad_analysis = self.df.groupby(ad_quartiles).agg({
             'Sales': 'mean',
             'Sales_Category': lambda x: (x == 'High').sum() / len(x) * 100
         }).round(2)
         ad_analysis.columns = ['Avg_Sales', 'High_Sales_Pct']
         
-        print(f"\nAdvertising Investment Analysis:")
+        print(f"\nSales by advertising budget:")
         print(ad_analysis)
     
     def visualize_results(self, y_pred, cm):
@@ -379,15 +389,14 @@ class SalesAnalysisModel:
         }).sort_values('importance', ascending=True)
         
         axes[0,1].barh(feature_imp['feature'], feature_imp['importance'])
-        axes[0,1].set_title('Feature Importance')
+        axes[0,1].set_title('Feature Importance (built in, training stores)')
         axes[0,1].set_xlabel('Importance')
         
-        # 3. Sales by Top Features
-        top_features = feature_imp.tail(2)['feature'].values
-        if len(top_features) >= 2:
-            sns.scatterplot(data=self.df, x=top_features[0], y=top_features[1], 
-                           hue='Sales_Category', ax=axes[0,2])
-            axes[0,2].set_title(f'Sales by Top 2 Features')
+        # 3. The two features that matter most
+        sns.stripplot(data=self.df, x='ShelveLoc', y='Price', hue='Sales_Category',
+                      order=['Bad', 'Medium', 'Good'], dodge=True, size=4,
+                      palette=self.colors, edgecolor='grey', linewidth=0.4, ax=axes[0,2])
+        axes[0,2].set_title('Price and Shelf Position by Sales Group')
         
         # 4. Decision Tree Visualization (simplified)
         plot_tree(self.model, max_depth=3, feature_names=self.feature_names, 
@@ -397,7 +406,7 @@ class SalesAnalysisModel:
         # 5. Prediction Distribution
         pred_counts = pd.Series(y_pred).value_counts()
         axes[1,1].pie(pred_counts.values, labels=pred_counts.index, autopct='%1.1f%%',
-                     colors=['lightgreen', 'lightcoral', 'gold'])
+                     colors=[self.colors[c] for c in pred_counts.index])
         axes[1,1].set_title('Prediction Distribution')
         
         # 6. Actual vs Predicted Sales Distribution
@@ -412,8 +421,8 @@ class SalesAnalysisModel:
         axes[1,2].legend()
         
         plt.tight_layout()
-        plt.savefig('sales_model_results.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.savefig(HERE / 'sales_model_results.png', dpi=120, bbox_inches='tight')
+        plt.close(fig)
     
     def extract_decision_rules(self):
         """Extract human-readable decision rules"""
@@ -434,31 +443,23 @@ class SalesAnalysisModel:
         for idx, row in feature_imp.iterrows():
             print(f"{row['Feature']}: {row['Importance']:.4f}")
         
-        # Generate business recommendations
-        print(f"\n" + "="*50)
-        print("BUSINESS RECOMMENDATIONS")
-        print("="*50)
+        print("\nThese are links in simulated data. They do not prove that moving a")
+        print("product or changing a price would raise sales in a real store.")
         
-        top_3_features = feature_imp.head(3)
-        print("To maximize sales, focus on:")
-        for idx, row in top_3_features.iterrows():
-            print(f"• {row['Feature']} (Importance: {row['Importance']:.3f})")
-        
-        # Specific recommendations based on analysis
         shelf_impact = self.df.groupby('ShelveLoc')['Sales'].mean().sort_values(ascending=False)
-        print(f"\nShelf Location Strategy:")
-        print(f"• Best performing shelf location: {shelf_impact.index[0]} (Avg Sales: {shelf_impact.iloc[0]:.2f})")
-        print(f"• Worst performing shelf location: {shelf_impact.index[-1]} (Avg Sales: {shelf_impact.iloc[-1]:.2f})")
+        print(f"\nAverage sales by shelf location:")
+        print(f"Highest: {shelf_impact.index[0]} (Avg Sales: {shelf_impact.iloc[0]:.2f})")
+        print(f"Lowest: {shelf_impact.index[-1]} (Avg Sales: {shelf_impact.iloc[-1]:.2f})")
     
     def save_model(self, filename='sales_analysis_model.pkl'):
         """Save the trained model"""
         model_data = {
             'model': self.model,
-            'label_encoders': self.label_encoders,
+            'category_codes': self.category_codes,
             'feature_names': self.feature_names
         }
         
-        with open(filename, 'wb') as f:
+        with open(HERE / filename, 'wb') as f:
             pickle.dump(model_data, f)
         
         print(f"\nModel saved as {filename}")
@@ -466,9 +467,9 @@ class SalesAnalysisModel:
     def predict_new_data(self, new_data):
         """Make predictions on new data"""
         # Encode categorical variables
-        for col, encoder in self.label_encoders.items():
-            if col in new_data.columns:
-                new_data[col] = encoder.transform(new_data[col])
+        new_data = new_data.copy()
+        for col, codes in self.category_codes.items():
+            new_data[col] = new_data[col].map(codes)
         
         prediction = self.model.predict(new_data[self.feature_names])
         probability = self.model.predict_proba(new_data[self.feature_names])

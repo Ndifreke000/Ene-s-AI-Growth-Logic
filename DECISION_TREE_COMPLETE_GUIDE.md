@@ -1,4 +1,6 @@
-# 🌳 Decision Tree Complete Learning Guide
+# Decision Tree Learning Guide
+
+Notes on how decision trees work, using the two examples in this repo. The scores of the actual models are in the [README](README.md). Small tables and numbers below marked as examples are made up to explain an idea.
 
 ## Table of Contents
 1. [Theory & Concepts](#theory--concepts)
@@ -6,7 +8,7 @@
 3. [Technical Implementation](#technical-implementation)
 4. [Code Structure Breakdown](#code-structure-breakdown)
 5. [Step-by-Step Walkthrough](#step-by-step-walkthrough)
-6. [Business Applications](#business-applications)
+6. [What the Two Examples Show](#what-the-two-examples-show)
 7. [Advanced Topics](#advanced-topics)
 8. [Troubleshooting Guide](#troubleshooting-guide)
 
@@ -36,26 +38,28 @@ Patient has fever?
 3. **Create rules** that separate different outcomes
 4. **Use rules** to predict new cases
 
-### Real Example: Fraud Detection
+### A Trap: the Fraud Example
 
-**Problem:** Predict if a person is "Risky" or "Good" based on their profile.
+**The label is a rule:** if income is 30,000 or less the person is "Risky", else "Good".
 
-**Given Rule:** If income ≤ $30,000 → Risky, else Good
+**Example data (made up):**
+| Person | Income | Work experience | Risk |
+|--------|--------|-----------------|------|
+| A      | 25,000 | 5               | Risky|
+| B      | 45,000 | 12              | Good |
+| C      | 15,000 | 1               | Risky|
+| D      | 80,000 | 20              | Good |
 
-**Sample Data:**
-| Person | Income | Age | Education | Risk |
-|--------|--------|-----|-----------|------|
-| A      | 25,000 | 28  | 12        | Risky|
-| B      | 45,000 | 35  | 16        | Good |
-| C      | 15,000 | 22  | 10        | Risky|
-| D      | 80,000 | 45  | 18        | Good |
-
-**The tree learns:**
+A tree that is given income learns only this:
 ```
-Income ≤ $30,000?
-├─ YES → RISKY (high confidence)
-└─ NO → GOOD (high confidence)
+Income <= 30,000?
+├─ YES → RISKY
+└─ NO → GOOD
 ```
+
+It scores close to 100%, but it has learned nothing. It has copied the rule that made the label. This is called **target leakage**. An earlier version of this project reported 99.4% for that reason.
+
+The fix is to leave income out and ask whether the other columns predict the label. In this data they do not: the tree does no better than guessing.
 
 ---
 
@@ -118,7 +122,7 @@ Information Gain = 1.0 - (4/8 × 0.0 + 4/8 × 0.0) = 1.0 (Perfect split!)
 
 ### Code Architecture
 
-I used **Object-Oriented Programming** for better organization:
+Each model is a class with one method per step:
 
 ```python
 class FraudDetectionModel:
@@ -130,12 +134,6 @@ class FraudDetectionModel:
     def evaluate_model(self):              # Test performance
     def save_model(self):                  # Save for later use
 ```
-
-**Why Classes?**
-- ✅ **Organized**: Each method has a specific purpose
-- ✅ **Reusable**: Can create multiple models
-- ✅ **Maintainable**: Easy to modify and debug
-- ✅ **Professional**: Industry standard approach
 
 ### Libraries Used
 
@@ -176,32 +174,26 @@ df['Risk_Flag'] = df['Taxable.Income'].apply(
 
 **Problem:** Machine learning only understands numbers, not text.
 
-**Solution:** Convert text to numbers using Label Encoding.
+**Solution:** Give each category a number. When the categories have an order, such as shelf position, the numbers follow it.
 
 ```python
-# Before encoding
-['Single', 'Married', 'Divorced', 'Single']
-
-# After encoding  
-[0, 1, 2, 0]
-
-# Mapping saved for later use
-{'Single': 0, 'Married': 1, 'Divorced': 2}
+category_codes = {
+    'ShelveLoc': {'Bad': 0, 'Medium': 1, 'Good': 2},   # has an order
+    'Urban': {'No': 0, 'Yes': 1},
+}
+for col, codes in category_codes.items():
+    X[col] = X[col].map(codes)
 ```
 
-**Code Implementation:**
-```python
-for col in categorical_columns:
-    le = LabelEncoder()
-    X[col] = le.fit_transform(X[col])     # Convert to numbers
-    self.label_encoders[col] = le         # Save mapping
-```
+The codes are saved with the model, so new rows are encoded the same way.
 
 ### 3. Train/Test Split
 
 **Why Split Data?**
 - **Training Set (70%)**: Model learns from this
-- **Test Set (30%)**: Model has never seen this (prevents cheating)
+- **Test Set (30%)**: Model has never seen this
+
+One split can be lucky or unlucky. `evaluate.py` also uses cross-validation, which repeats the split 15 times and averages the scores.
 
 ```python
 X_train, X_test, y_train, y_test = train_test_split(
@@ -249,7 +241,9 @@ param_grid = {
 | **Recall** | Of actual risky people, how many did we catch? | True Positives / (True Positives + False Negatives) |
 | **F1-Score** | Balance between precision and recall | 2 × (Precision × Recall) / (Precision + Recall) |
 
-**Confusion Matrix Example:**
+**Always compare with a baseline.** In the fraud data 79% of people are Good, so always answering Good is already 79% accurate.
+
+**Confusion Matrix Example (made-up numbers):**
 ```
                 Predicted
               Good  Risky
@@ -315,54 +309,29 @@ fraud_model.save_model()
 - Model tested on unseen data
 - Performance metrics calculated
 - Visualizations created
-- Model saved for production use
+- Model saved for the web app
 
 ---
 
-## Business Applications
+## What the Two Examples Show
 
-### Fraud Detection Use Case
+### Sales
 
-**Business Problem:**
-- Bank wants to identify high-risk customers
-- Manual review is expensive and slow
-- Need automated, explainable decisions
+Shuffling one column in stores the model has not seen shows how much it relies on that column. For the tree, averaged over 15 folds:
 
-**Solution Benefits:**
-- ✅ **Fast decisions**: Instant risk assessment
-- ✅ **Explainable**: Clear rules ("Income < $30K → Risky")
-- ✅ **Consistent**: Same criteria applied to everyone
-- ✅ **Cost-effective**: Reduces manual review workload
+| Column | Accuracy lost when shuffled |
+|--------|-----------------------------|
+| Shelf position | 0.130 |
+| Price | 0.095 |
+| Competitor price | 0.035 |
+| Advertising | 0.034 |
+| Age | 0.017 |
 
-**Decision Rules Generated:**
-```
-IF Income ≤ $30,000 AND Work_Experience < 5 years
-   THEN Risk = HIGH (Review required)
+A linear model predicts these stores much better, and for it price comes first. So shelf position and price are the top two, but their order depends on the model. The stores are simulated, and a link is not proof of cause.
 
-IF Income > $30,000 AND Urban = YES AND Education ≥ 16
-   THEN Risk = LOW (Auto-approve)
-```
+### Fraud
 
-### Sales Analysis Use Case
-
-**Business Problem:**
-- Cloth manufacturing company wants to maximize sales
-- Unclear which factors drive high performance
-- Need to optimize marketing and positioning
-
-**Solution Benefits:**
-- ✅ **Identify key drivers**: Shelf location, pricing, advertising
-- ✅ **Optimize strategy**: Focus resources on high-impact factors
-- ✅ **Predict outcomes**: Forecast sales for new products/locations
-- ✅ **Data-driven decisions**: Replace gut feelings with evidence
-
-**Insights Generated:**
-```
-High Sales Drivers:
-1. Shelf Location = "Good" (Importance: 45%)
-2. Advertising > $15K (Importance: 25%)  
-3. Price 10-15% below competitor (Importance: 20%)
-```
+Without income the tree is no better than guessing. A real fraud model would need a label that comes from real outcomes, such as loans that were not repaid.
 
 ---
 
@@ -387,7 +356,7 @@ min_samples_leaf=5
 cv_scores = cross_val_score(model, X, y, cv=5)
 ```
 
-**Visual Indicator:**
+**What it looks like (example numbers):**
 ```
 Training Accuracy: 98%  ← Too high (memorizing)
 Test Accuracy: 75%     ← Much lower (overfitting)
@@ -397,15 +366,12 @@ Test Accuracy: 75%     ← Much lower (overfitting)
 
 **Understanding What Matters:**
 ```python
-feature_importance = model.feature_importances_
-# Output: [0.65, 0.15, 0.10, 0.05, 0.03, 0.02]
-# Means: Income (65%), Age (15%), Education (10%), etc.
+from sklearn.inspection import permutation_importance
+result = permutation_importance(model, X_test, y_test, n_repeats=200)
+# result.importances_mean: accuracy lost when each column is shuffled
 ```
 
-**Business Insight:**
-- Focus data collection on high-importance features
-- Simplify models by removing low-importance features
-- Understand business drivers quantitatively
+The built-in `feature_importances_` is measured on the training rows and can favour columns with many different values, so this project reports the shuffled version on held-out rows.
 
 ### 3. Ensemble Methods (Next Level)
 
@@ -416,7 +382,7 @@ rf = RandomForestClassifier(n_estimators=100)
 ```
 
 **Benefits:**
-- Higher accuracy than single tree
+- Often more accurate than a single tree
 - More robust to overfitting
 - Better generalization
 
@@ -483,15 +449,14 @@ else:
 **2. Encoding Errors**
 ```python
 # Ensure same encodings
-for col, encoder in label_encoders.items():
-    if col in new_data.columns:
-        new_data[col] = encoder.transform(new_data[col])
+for col, codes in category_codes.items():
+    new_data[col] = new_data[col].map(codes)
 ```
 
 **3. Streamlit Performance**
 ```python
 # Use caching for expensive operations
-@st.cache_data
+@st.cache_resource
 def load_model():
     return pickle.load(open('model.pkl', 'rb'))
 ```
@@ -559,26 +524,3 @@ DecisionTreeClassifier(
 2. **Communication** (explaining to non-technical audience)
 3. **A/B testing** and experimentation
 4. **MLOps** and production deployment
-
----
-
-## Conclusion
-
-You now understand:
-- ✅ **Theory**: How decision trees work mathematically
-- ✅ **Implementation**: Step-by-step code breakdown
-- ✅ **Business Application**: Real-world problem solving
-- ✅ **Deployment**: Web application development
-- ✅ **Troubleshooting**: Common issues and solutions
-
-**The complete workflow:**
-```
-Business Problem → Data Collection → EDA → Feature Engineering → 
-Model Training → Evaluation → Deployment → Monitoring
-```
-
-This foundation prepares you for more advanced machine learning topics and real-world applications!
-
----
-
-*Happy Learning! 🚀*
